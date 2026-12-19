@@ -416,8 +416,7 @@ function buildModel(home) {
    one rule CSS cannot express: when any group in a row needs several lines of
    icons, every group in that row rewraps its icons onto as many lines
    (3 icons become 2 + 1), which narrows them and may let more groups in.
-   With the "two lines" setting on, every row starts at two lines.
-   Rows are also balanced, as lines of a heading would be. */
+   With the "two lines" setting on, every row starts at two lines. */
 
 const ROW_GAP = 48; // .row gap between groups
 const EMPTY_COLS = 2; // width of an empty group, in cells
@@ -477,54 +476,20 @@ function planRows(viewportWidth) {
     members.reduce((w, m) => w + groupWidth(m, lines), 0) + ROW_GAP * (members.length - 1);
 
   const minLines = settings.twoLines ? Math.min(2, settings.maxRows) : 1;
-  const n = info.length;
-
-  // fits[i] lists every row that can start at group i: for each end j, the
-  // row's line count and width. A lone group always counts as fitting.
-  const fits = info.map((first, i) => {
-    const options = [];
-    let lines = Math.max(minLines, first.lines);
-    for (let j = i + 1; j <= n; j++) {
-      lines = Math.max(lines, info[j - 1].lines);
-      const width = widthAt(info.slice(i, j), lines);
-      if (j > i + 1 && width > avail) break;
-      options.push({ end: j, lines, width });
-    }
-    return options;
-  });
-
-  // Use as few rows as possible, and among those arrangements the most even
-  // one: smallest widest row, then smallest spread. Without this, rows fill
-  // greedily and the last one is often a single stranded group.
-  const fewest = new Array(n + 1).fill(Infinity);
-  fewest[n] = 0;
-  for (let i = n - 1; i >= 0; i--) {
-    for (const o of fits[i]) fewest[i] = Math.min(fewest[i], 1 + fewest[o.end]);
-  }
-  const best = new Array(n + 1).fill(null); // { widest, spread, option }
-  best[n] = { widest: 0, spread: 0, option: null };
-  for (let i = n - 1; i >= 0; i--) {
-    for (const o of fits[i]) {
-      if (1 + fewest[o.end] !== fewest[i]) continue;
-      const rest = best[o.end];
-      const widest = Math.max(o.width, rest.widest);
-      const spread = o.width * o.width + rest.spread;
-      const cur = best[i];
-      if (!cur || widest < cur.widest || (widest === cur.widest && spread < cur.spread)) {
-        best[i] = { widest, spread, option: o };
-      }
-    }
-  }
-
+  // Rows are filled greedily: each takes as many groups as fit the window.
   const rows = [];
-  for (let i = 0; i < n; ) {
-    const { end, lines } = best[i].option;
+  for (let i = 0; i < info.length; ) {
+    const members = [info[i++]];
+    let lines = Math.max(minLines, members[0].lines);
+    while (i < info.length) {
+      const next = Math.max(lines, info[i].lines);
+      if (widthAt([...members, info[i]], next) > avail) break;
+      lines = next;
+      members.push(info[i++]);
+    }
     rows.push(
-      info
-        .slice(i, end)
-        .map((m) => ({ s: m.s, cols: colsAt(m, lines), width: groupWidth(m, lines) })),
+      members.map((m) => ({ s: m.s, cols: colsAt(m, lines), width: groupWidth(m, lines) })),
     );
-    i = end;
   }
   return rows;
 }
