@@ -52,8 +52,9 @@ const RECHECK_OK_DAYS = 7; // clearing history removes icons
 const MAX_CHECKS = 4;
 
 // none, ok: url -> day number of the verdict. tint: url -> "r,g,b", the
-// favicon's dominant colour, used to tint the plate behind it.
-const TINT_VERSION = 2; // bump when dominantColor() changes, to resample
+// favicon's dominant colour, used to tint the plate behind it; or "dark" /
+// "light" for an icon that is all one tone and needs a contrasting plate.
+const TINT_VERSION = 3; // bump when dominantColor() changes, to resample
 const verdicts = { none: {}, ok: {}, tint: {}, ...cacheGet('bg.fav', {}) };
 if (verdicts.tintVersion !== TINT_VERSION) {
   verdicts.tint = {};
@@ -206,6 +207,9 @@ function initial(node) {
 // pixels are sorted into twelve hue bands and the heaviest band wins, so a
 // blue-and-yellow logo gives blue rather than their muddy average. An icon
 // with next to no colour gives its average grey.
+// An icon whose pixels are nearly all dark, or nearly all light, returns
+// "dark" or "light" instead: tinting a plate with its own colour would hide
+// it, so it needs a plate of the opposite tone.
 let sampler;
 function dominantColor(img) {
   try {
@@ -219,12 +223,17 @@ function dominantColor(img) {
     const bands = Array.from({ length: 13 }, () => [0, 0, 0, 0]); // r, g, b, weight; 12 = grey
     let opaque = 0;
     let coloured = 0;
+    let dark = 0;
+    let light = 0;
     for (let i = 0; i < px.length; i += 4) {
       if (px[i + 3] < 128) continue;
       opaque++;
       const r = px[i];
       const g = px[i + 1];
       const b = px[i + 2];
+      const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      if (luma < 0.22) dark++;
+      else if (luma > 0.8) light++;
       const max = Math.max(r, g, b);
       const chroma = max - Math.min(r, g, b);
       let band = 12;
@@ -245,6 +254,8 @@ function dominantColor(img) {
       acc[3] += weight;
     }
     if (!opaque) return null;
+    if (dark >= opaque * 0.9) return 'dark';
+    if (light >= opaque * 0.9) return 'light';
     let pick = bands[12];
     if (coloured >= opaque * 0.05) {
       pick = bands.slice(0, 12).reduce((a, c) => (c[3] > a[3] ? c : a));
@@ -256,9 +267,16 @@ function dominantColor(img) {
   }
 }
 
-function applyTint(plate, rgb) {
-  plate.style.setProperty('--tint', `rgb(${rgb})`);
-  plate.classList.add('tinted');
+// `host` is a full-size plate, or a small icon inside a folder tile. Both
+// get a contrasting ground for a one-tone icon; only a plate takes a tint.
+function applyTint(host, sample, isPlate) {
+  host.classList.remove('tinted', 'ink-dark', 'ink-light');
+  if (sample === 'dark' || sample === 'light') {
+    host.classList.add(`ink-${sample}`);
+  } else if (isPlate) {
+    host.style.setProperty('--tint', `rgb(${sample})`);
+    host.classList.add('tinted');
+  }
 }
 
 // Shows the favicon, or the bookmark's initial when Chrome has none for it.
@@ -269,7 +287,7 @@ function paintFav(fav) {
   if (url in verdicts.none) {
     fav.textContent = fav._initial;
     host.classList.add('letter');
-    plate?.classList.remove('tinted');
+    host.classList.remove('tinted', 'ink-dark', 'ink-light');
     return;
   }
   host.classList.remove('letter');
@@ -278,18 +296,16 @@ function paintFav(fav) {
   img.draggable = false;
   img.decoding = 'async';
   img.loading = 'lazy';
-  if (plate) {
-    if (verdicts.tint[url]) {
-      applyTint(plate, verdicts.tint[url]);
-    } else {
-      img.addEventListener('load', () => {
-        const rgb = dominantColor(img);
-        if (!rgb || url in verdicts.none) return;
-        verdicts.tint[url] = rgb;
-        applyTint(plate, rgb);
-        saveVerdictsSoon();
-      });
-    }
+  if (verdicts.tint[url]) {
+    applyTint(host, verdicts.tint[url], !!plate);
+  } else {
+    img.addEventListener('load', () => {
+      const sample = dominantColor(img);
+      if (!sample || url in verdicts.none) return;
+      verdicts.tint[url] = sample;
+      applyTint(host, sample, !!plate);
+      saveVerdictsSoon();
+    });
   }
   img.src = faviconUrl(url);
   fav.replaceChildren(img);

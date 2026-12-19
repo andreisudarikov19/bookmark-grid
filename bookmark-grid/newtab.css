@@ -147,6 +147,18 @@ body::after {
   );
 }
 
+/* An icon that is all dark would vanish on a dark plate, and an all-light one
+   on a light plate: each always sits on the plate of the opposite tone. */
+.tile.ink-dark,
+.tile.mini .fav.ink-dark {
+  background: var(--tile-light);
+}
+
+.tile.ink-light,
+.tile.mini .fav.ink-light {
+  background: var(--tile-dark);
+}
+
 /* The overflow tile shows how many more there are. */
 .tile.more {
   color: var(--text-2);
