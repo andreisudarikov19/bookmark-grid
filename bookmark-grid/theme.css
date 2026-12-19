@@ -13,11 +13,12 @@
     color-mix(in oklab, var(--accent) 15%, #ffffff),
     color-mix(in oklab, var(--accent) 14%, #262626)
   );
-  /* The plate behind an icon; it sits straight on the page. */
-  --tile: light-dark(
-    color-mix(in oklab, var(--accent) 12%, #ececec),
-    color-mix(in oklab, var(--accent) 16%, #303030)
-  );
+  /* The plate behind an icon; it sits straight on the page. Each mode's
+     plate is also named by its tone, so that an icon which would vanish on
+     the current plate can borrow the other one. */
+  --tile-light: color-mix(in oklab, var(--accent) 12%, #ececec);
+  --tile-dark: color-mix(in oklab, var(--accent) 16%, #303030);
+  --tile: light-dark(var(--tile-light), var(--tile-dark));
   --hover: light-dark(
     color-mix(in oklab, var(--accent) 26%, #ffffff),
     color-mix(in oklab, var(--accent) 26%, #3a3a3a)
