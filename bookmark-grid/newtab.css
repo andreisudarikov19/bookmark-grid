@@ -1,0 +1,332 @@
+/* A short page sits a third of the way down rather than hugging the top;
+   a long one fills the window and scrolls. */
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+body::before,
+body::after {
+  content: '';
+  flex: 1 1 0;
+}
+
+body::after {
+  flex-grow: 2;
+}
+
+#sections {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 40px 32px;
+  max-width: 100%;
+}
+
+/* Flush-left and justified rows: newtab.js sets the width to that of the
+   widest row, and the block as a whole is centred. */
+#sections[data-align='left'],
+#sections[data-align='justify'] {
+  align-self: center;
+  justify-content: flex-start;
+}
+
+#sections[data-align='justify'] {
+  justify-content: space-between;
+}
+
+/* Soaks up the spare room in the last row so it stays left-aligned. */
+#sections[data-align='justify']::after {
+  content: '';
+  flex: auto;
+}
+
+.section {
+  background: var(--section);
+  border-radius: 16px;
+  padding: 14px 12px 10px;
+  max-width: 100%;
+}
+
+.section-title {
+  margin: 0 0 6px;
+  padding: 0 var(--inset);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* A long title must not make a small section wider than its icons. */
+  width: 0;
+  min-width: 100%;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), var(--cell));
+  gap: 0;
+}
+
+/* Same height as one row of icons, so an empty group lines up with its neighbours. */
+.empty {
+  margin: 0;
+  width: calc(var(--cell) * 2);
+  height: calc(var(--tile-size) + 42px);
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--cell);
+  padding: 6px 0 2px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms;
+}
+
+.item:active .tile {
+  transform: scale(0.94);
+}
+
+.item:hover {
+  background: var(--hover);
+}
+
+.item:focus-visible {
+  outline-offset: 0;
+}
+
+.tile {
+  width: var(--tile-size);
+  height: var(--tile-size);
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--tile);
+  border-radius: var(--tile-radius);
+  box-shadow: 0 0 0 1px var(--outline);
+  overflow: hidden;
+  transition: transform 100ms ease-out;
+}
+
+@supports (corner-shape: squircle) {
+  :root[data-shape='squircle'] .tile {
+    border-radius: 50%;
+    corner-shape: squircle;
+  }
+}
+
+.fav {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+}
+
+.fav img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: opacity 150ms ease-out;
+}
+
+/* Icons arrive a moment after the tiles; fade them in rather than popping. */
+@starting-style {
+  .fav img {
+    opacity: 0;
+  }
+}
+
+/* Bookmark with no stored favicon: its initial on an accent tile. */
+.tile.letter {
+  background: var(--letter-bg);
+}
+
+.tile.letter .fav {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* Folder tile: 2 x 2 preview of its first four items. */
+.tile.mini {
+  grid-template-columns: 16px 16px;
+  grid-template-rows: 16px 16px;
+  place-content: center;
+  gap: 4px;
+}
+
+.tile.mini .fav {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.tile.mini .fav.letter {
+  background: var(--letter-bg);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.tile.mini .fav.sub {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--outline);
+}
+
+:root[data-shape='circle'] .tile.mini {
+  grid-template-columns: 14px 14px;
+  grid-template-rows: 14px 14px;
+  gap: 3px;
+}
+
+:root[data-shape='circle'] .tile.mini .fav {
+  width: 14px;
+  height: 14px;
+}
+
+/* Always two lines tall, so every row and every single-row group is the same height. */
+.label {
+  width: 100%;
+  height: 28px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: center;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Folder overlay */
+#overlay {
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: var(--popover);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--outline), 0 12px 40px rgb(0 0 0 / 0.28);
+  max-width: min(92vw, 720px);
+  max-height: 84vh;
+  overflow: hidden;
+  opacity: 1;
+  transform: none;
+  transition: opacity 150ms ease-out, transform 150ms ease-out, overlay 150ms allow-discrete,
+    display 150ms allow-discrete;
+}
+
+#overlay::backdrop {
+  background: rgb(0 0 0 / 0.35);
+  transition: opacity 150ms ease-out, overlay 150ms allow-discrete, display 150ms allow-discrete;
+}
+
+#overlay:not([open]) {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+#overlay:not([open])::backdrop {
+  opacity: 0;
+}
+
+@starting-style {
+  #overlay[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  #overlay[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+.overlay-box {
+  display: flex;
+  flex-direction: column;
+  max-height: 84vh;
+}
+
+.overlay-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 10px 6px 12px;
+}
+
+.overlay-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Without a back button the title lines up with the first tile. */
+#overlay-back[hidden] + h2 {
+  margin-left: calc(var(--inset) + 4px);
+}
+
+.icon-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--hover);
+}
+
+#overlay-grid {
+  grid-template-columns: repeat(auto-fill, var(--cell));
+  justify-content: center;
+  width: calc(var(--cols, 4) * var(--cell) + 32px);
+  max-width: 100%;
+  padding: 4px 16px 14px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#overlay-grid .empty {
+  grid-column: 1 / -1;
+  width: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item,
+  .tile,
+  .fav img,
+  #overlay,
+  #overlay::backdrop {
+    transition: none;
+  }
+}

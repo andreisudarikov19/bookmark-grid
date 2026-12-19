@@ -1,0 +1,73 @@
+/* Tonal palette: every surface is a tint of --accent over a neutral base,
+   in the manner of Chrome's own themed surfaces. With the neutral default
+   accent (#808080) the tints resolve to plain greys. */
+:root {
+  color-scheme: light dark;
+  --accent: #808080;
+
+  --bg: light-dark(
+    color-mix(in oklab, var(--accent) 7%, #ffffff),
+    color-mix(in oklab, var(--accent) 8%, #1b1b1b)
+  );
+  --section: light-dark(
+    color-mix(in oklab, var(--accent) 15%, #ffffff),
+    color-mix(in oklab, var(--accent) 14%, #262626)
+  );
+  --tile: light-dark(
+    color-mix(in oklab, var(--accent) 3%, #ffffff),
+    color-mix(in oklab, var(--accent) 20%, #3a3a3a)
+  );
+  --hover: light-dark(
+    color-mix(in oklab, var(--accent) 26%, #ffffff),
+    color-mix(in oklab, var(--accent) 26%, #3a3a3a)
+  );
+  --popover: light-dark(
+    color-mix(in oklab, var(--accent) 9%, #ffffff),
+    color-mix(in oklab, var(--accent) 12%, #2a2a2a)
+  );
+  --letter-bg: light-dark(
+    color-mix(in oklab, var(--accent) 45%, #ffffff),
+    color-mix(in oklab, var(--accent) 55%, #2a2a2a)
+  );
+  --focus: light-dark(
+    color-mix(in oklab, var(--accent) 75%, #000000),
+    color-mix(in oklab, var(--accent) 60%, #ffffff)
+  );
+  --text: light-dark(#1f1f1f, #e3e3e3);
+  --text-2: light-dark(#474747, #c4c7c5);
+  --outline: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
+
+  --tile-size: 48px;
+  --cell: 80px;
+  /* Distance from a cell edge to its tile: titles align to the tile, not the cell. */
+  --inset: calc((var(--cell) - var(--tile-size)) / 2);
+  --tile-radius: 50%;
+}
+
+:root[data-shape='squircle'] {
+  --tile-radius: 27%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

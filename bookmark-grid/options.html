@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bookmark Grid settings</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="options.css" />
+    <script src="shared.js"></script>
+    <script src="options.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Bookmark Grid</h1>
+
+      <section class="card">
+        <div class="row">
+          <label for="home">
+            <span class="name">Home folder</span>
+            <span class="hint">Its subfolders become the groups on the New Tab page. Stays on this computer.</span>
+          </label>
+          <select id="home"></select>
+        </div>
+
+        <div class="row">
+          <label for="accent">
+            <span class="name">Accent color</span>
+            <span class="hint">Tints the page. Chrome doesn't let extensions read its theme, so match it by hand.</span>
+          </label>
+          <div class="inline">
+            <input id="accent" type="color" />
+            <button id="accent-reset" type="button">Use neutral grey</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <label for="openIn">
+            <span class="name">Open bookmarks</span>
+            <span class="hint">Cmd/Ctrl-click and middle-click always open a background tab.</span>
+          </label>
+          <select id="openIn">
+            <option value="same">In the current tab</option>
+            <option value="new">In a new tab</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="shape">
+            <span class="name">Icon shape</span>
+            <span class="hint">Automatic uses a squircle on macOS and a circle elsewhere.</span>
+          </label>
+          <select id="shape">
+            <option value="auto">Automatic</option>
+            <option value="squircle">Squircle</option>
+            <option value="circle">Circle</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="rowAlign">
+            <span class="name">Row alignment</span>
+            <span class="hint">How rows of groups line up with each other.</span>
+          </label>
+          <select id="rowAlign">
+            <option value="left">Flush left</option>
+            <option value="center">Centred</option>
+            <option value="justify">Justified</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="maxCols">
+            <span class="name">Largest group size</span>
+            <span class="hint">Icons across and rows down. Bigger folders show the rest in an overlay.</span>
+          </label>
+          <div class="inline">
+            <input id="maxCols" type="number" min="1" max="12" step="1" aria-label="Icons across" />
+            <span aria-hidden="true">&times;</span>
+            <input id="maxRows" type="number" min="1" max="10" step="1" aria-label="Rows down" />
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
