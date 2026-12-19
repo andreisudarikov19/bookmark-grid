@@ -51,8 +51,14 @@ const RECHECK_NONE_DAYS = 1; // visiting a site gives Chrome its icon
 const RECHECK_OK_DAYS = 7; // clearing history removes icons
 const MAX_CHECKS = 4;
 
-// url -> day number of the verdict
-const verdicts = { none: {}, ok: {}, ...cacheGet('bg.fav', {}) };
+// none, ok: url -> day number of the verdict. tint: url -> "r,g,b", the
+// favicon's dominant colour, used to tint the plate behind it.
+const TINT_VERSION = 2; // bump when dominantColor() changes, to resample
+const verdicts = { none: {}, ok: {}, tint: {}, ...cacheGet('bg.fav', {}) };
+if (verdicts.tintVersion !== TINT_VERSION) {
+  verdicts.tint = {};
+  verdicts.tintVersion = TINT_VERSION;
+}
 
 function faviconUrl(pageUrl) {
   const u = new URL(chrome.runtime.getURL('/_favicon/'));
@@ -129,6 +135,9 @@ async function check(url) {
 
 function record(url, none) {
   const was = url in verdicts.none;
+  // A first verdict keeps the colour just sampled; a re-check or a change
+  // samples it again, since the icon may be different now.
+  if (none || was || url in verdicts.ok) delete verdicts.tint[url];
   delete verdicts.none[url];
   delete verdicts.ok[url];
   (none ? verdicts.none : verdicts.ok)[url] = today;
@@ -146,7 +155,7 @@ function saveVerdictsSoon() {
   saveTimer = setTimeout(() => {
     if (live) {
       // Forget bookmarks that no longer exist.
-      for (const map of [verdicts.none, verdicts.ok]) {
+      for (const map of [verdicts.none, verdicts.ok, verdicts.tint]) {
         for (const url of Object.keys(map)) if (!urlsInUse.has(url)) delete map[url];
       }
     }
@@ -176,9 +185,16 @@ function displayTitle(node) {
 }
 
 // Let long unspaced names (hostnames, paths) wrap at their separators
-// instead of mid-word.
+// instead of mid-word. A plain word too long for one line gets soft hyphens,
+// so that it breaks with a hyphen and at least four letters on each side.
+// (Chrome's own hyphenation skips capitalised words, which titles mostly are.)
 function labelText(node) {
-  return displayTitle(node).replace(/([./_])(?=\S)/g, '$1\u200b');
+  return displayTitle(node)
+    .replace(/([./_])(?=\S)/g, '$1\u200b')
+    .replace(/\p{L}{12,}/gu, (word) => {
+      const chars = [...word];
+      return chars.map((c, i) => (i >= 4 && i <= chars.length - 4 ? `\u00ad${c}` : c)).join('');
+    });
 }
 
 function initial(node) {
@@ -186,12 +202,74 @@ function initial(node) {
   return m ? m[0].toUpperCase() : '?';
 }
 
+// The dominant colour of a loaded favicon as "r,g,b", or null. Coloured
+// pixels are sorted into twelve hue bands and the heaviest band wins, so a
+// blue-and-yellow logo gives blue rather than their muddy average. An icon
+// with next to no colour gives its average grey.
+let sampler;
+function dominantColor(img) {
+  try {
+    sampler ??= Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext(
+      '2d',
+      { willReadFrequently: true },
+    );
+    sampler.clearRect(0, 0, 16, 16);
+    sampler.drawImage(img, 0, 0, 16, 16);
+    const px = sampler.getImageData(0, 0, 16, 16).data;
+    const bands = Array.from({ length: 13 }, () => [0, 0, 0, 0]); // r, g, b, weight; 12 = grey
+    let opaque = 0;
+    let coloured = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] < 128) continue;
+      opaque++;
+      const r = px[i];
+      const g = px[i + 1];
+      const b = px[i + 2];
+      const max = Math.max(r, g, b);
+      const chroma = max - Math.min(r, g, b);
+      let band = 12;
+      let weight = 1;
+      if (chroma >= 48) {
+        let hue;
+        if (max === r) hue = ((g - b) / chroma + 6) % 6;
+        else if (max === g) hue = (b - r) / chroma + 2;
+        else hue = (r - g) / chroma + 4;
+        band = Math.floor(hue * 2) % 12;
+        weight = chroma / 255;
+        coloured++;
+      }
+      const acc = bands[band];
+      acc[0] += r * weight;
+      acc[1] += g * weight;
+      acc[2] += b * weight;
+      acc[3] += weight;
+    }
+    if (!opaque) return null;
+    let pick = bands[12];
+    if (coloured >= opaque * 0.05) {
+      pick = bands.slice(0, 12).reduce((a, c) => (c[3] > a[3] ? c : a));
+    }
+    if (!pick[3]) return null;
+    return pick.slice(0, 3).map((v) => Math.round(v / pick[3])).join(',');
+  } catch {
+    return null; // pixels not readable: the plate stays neutral
+  }
+}
+
+function applyTint(plate, rgb) {
+  plate.style.setProperty('--tint', `rgb(${rgb})`);
+  plate.classList.add('tinted');
+}
+
 // Shows the favicon, or the bookmark's initial when Chrome has none for it.
 function paintFav(fav) {
-  const host = fav._letterHost || fav;
-  if (fav._url in verdicts.none) {
+  const url = fav._url;
+  const plate = fav._letterHost; // only a full-size tile has a plate to tint
+  const host = plate || fav;
+  if (url in verdicts.none) {
     fav.textContent = fav._initial;
     host.classList.add('letter');
+    plate?.classList.remove('tinted');
     return;
   }
   host.classList.remove('letter');
@@ -200,7 +278,20 @@ function paintFav(fav) {
   img.draggable = false;
   img.decoding = 'async';
   img.loading = 'lazy';
-  img.src = faviconUrl(fav._url);
+  if (plate) {
+    if (verdicts.tint[url]) {
+      applyTint(plate, verdicts.tint[url]);
+    } else {
+      img.addEventListener('load', () => {
+        const rgb = dominantColor(img);
+        if (!rgb || url in verdicts.none) return;
+        verdicts.tint[url] = rgb;
+        applyTint(plate, rgb);
+        saveVerdictsSoon();
+      });
+    }
+  }
+  img.src = faviconUrl(url);
   fav.replaceChildren(img);
 }
 
@@ -249,7 +340,7 @@ function restEl(s) {
   b.dataset.id = s.id;
   if (s.loose) b.dataset.loose = '1';
   b.title = 'Show all';
-  b.append(miniTile(s.rest), el('span', 'label', `${s.restCount} more`));
+  b.append(el('span', 'tile more', `+${s.restCount}`), el('span', 'label', `${s.restCount} more`));
   return b;
 }
 
@@ -257,10 +348,13 @@ function itemEl(node) {
   return node.url ? bookmarkEl(node) : folderEl(node);
 }
 
-function sectionEl(s, cols) {
+function sectionEl(s, cols, width) {
   const section = el('section', 'section');
-  section.append(el('h2', 'section-title', s.title));
-  section.firstChild.title = s.title;
+  section.style.width = `${width}px`;
+  const head = el('header', 'section-head');
+  head.append(el('h2', 'section-title', s.title), el('span', 'section-count', s.count ?? ''));
+  head.firstChild.title = s.title;
+  section.append(head);
 
   if (s.empty) {
     section.append(el('p', 'empty', 'Empty folder'));
@@ -277,7 +371,7 @@ function sectionEl(s, cols) {
 
 /* ---------- model ----------
    The page is drawn from a small plain-data model holding only what is on
-   screen: per group, the items shown and a four-item preview of the overflow.
+   screen: per group, the items shown and how many more there are.
    It is small enough to snapshot, so the next tab can paint it immediately. */
 
 function slim(node) {
@@ -300,9 +394,9 @@ function buildModel(home) {
       id,
       title,
       loose,
+      count: items.length,
       empty: !items.length,
       shown: shown.map(slim),
-      rest: items.slice(shown.length, shown.length + 4).map(slim),
       restCount: items.length - shown.length,
     };
   };
@@ -324,23 +418,49 @@ function buildModel(home) {
    (3 icons become 2 + 1), which narrows them and may let more groups in.
    With the "two lines" setting on, every row starts at two lines. */
 
-const SECTION_PAD_X = 24; // .section horizontal padding, both sides
-const ROW_GAP = 16; // gap between groups in a row
+const ROW_GAP = 48; // .row gap between groups
 const EMPTY_COLS = 2; // width of an empty group, in cells
+const MAX_HEAD = 320; // a longer title is cut rather than widening its group further
+// Must match .section-title and .section-count in newtab.css.
+const FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const TITLE_FONT = `600 15px ${FONT_FAMILY}`;
+const COUNT_FONT = `12px ${FONT_FAMILY}`;
 
-let metrics; // { cell, padX }: constants read from CSS once
+let metrics; // { cell, padX, inset }: constants read from CSS once
+
+// Width a group needs so that its title and count are not cut.
+let ruler;
+const headWidths = new Map();
+function headWidth(s) {
+  const key = `${s.title}\n${s.count}`;
+  let w = headWidths.get(key);
+  if (w == null) {
+    ruler ??= document.createElement('canvas').getContext('2d');
+    ruler.font = TITLE_FONT;
+    w = ruler.measureText(s.title).width;
+    ruler.font = COUNT_FONT;
+    w += 8 + ruler.measureText(String(s.count ?? '')).width;
+    w = Math.min(MAX_HEAD, Math.ceil(w) + 2 + 2 * metrics.inset);
+    headWidths.set(key, w);
+  }
+  return w;
+}
 
 function planRows(viewportWidth) {
   if (!metrics) {
     const cs = getComputedStyle(sectionsEl);
+    const root = getComputedStyle(document.documentElement);
+    const cell = parseFloat(root.getPropertyValue('--cell')) || 84;
+    const tile = parseFloat(root.getPropertyValue('--tile-size')) || 56;
     metrics = {
-      cell: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell')) || 80,
+      cell,
+      inset: (cell - tile) / 2,
       padX: parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight),
     };
   }
   const { cell } = metrics;
   const avail = viewportWidth - metrics.padX;
-  const fitCols = Math.max(1, Math.floor((avail - SECTION_PAD_X) / cell));
+  const fitCols = Math.max(1, Math.floor(avail / cell));
 
   const info = sections.map((s) => {
     const n = s.shown.length + (s.restCount ? 1 : 0);
@@ -349,11 +469,14 @@ function planRows(viewportWidth) {
   });
   // Columns a group uses in a row that is `lines` lines of icons tall.
   const colsAt = (m, lines) => (m.n ? Math.min(m.cols, Math.ceil(m.n / lines)) : EMPTY_COLS);
+  // A group is as wide as its icons, or its title if that is wider.
+  const groupWidth = (m, lines) =>
+    Math.min(avail, Math.max(colsAt(m, lines) * cell, headWidth(m.s)));
   const widthAt = (members, lines) =>
-    members.reduce((w, m) => w + colsAt(m, lines) * cell + SECTION_PAD_X, 0) +
-    ROW_GAP * (members.length - 1);
+    members.reduce((w, m) => w + groupWidth(m, lines), 0) + ROW_GAP * (members.length - 1);
 
   const minLines = settings.twoLines ? Math.min(2, settings.maxRows) : 1;
+  // Rows are filled greedily: each takes as many groups as fit the window.
   const rows = [];
   for (let i = 0; i < info.length; ) {
     const members = [info[i++]];
@@ -364,7 +487,9 @@ function planRows(viewportWidth) {
       lines = next;
       members.push(info[i++]);
     }
-    rows.push(members.map((m) => ({ s: m.s, cols: colsAt(m, lines) })));
+    rows.push(
+      members.map((m) => ({ s: m.s, cols: colsAt(m, lines), width: groupWidth(m, lines) })),
+    );
   }
   return rows;
 }
@@ -396,7 +521,7 @@ function layout() {
   sectionsEl.replaceChildren(
     ...rows.map((r) => {
       const row = el('div', 'row');
-      row.append(...r.map((x) => sectionEl(x.s, x.cols)));
+      row.append(...r.map((x) => sectionEl(x.s, x.cols, x.width)));
       return row;
     }),
   );

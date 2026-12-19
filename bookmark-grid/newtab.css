@@ -24,15 +24,14 @@ body::after {
   max-width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 40px 32px;
+  gap: 40px;
+  padding: 48px 40px;
 }
 
 .row {
   display: flex;
-  gap: 16px;
-  /* Groups in a row share its height, so the row has an even bottom edge. */
-  align-items: stretch;
+  gap: 48px;
+  align-items: flex-start;
   justify-content: flex-start;
 }
 
@@ -45,41 +44,55 @@ body::after {
   justify-content: space-between;
 }
 
+/* A group has no card: a title, a hairline and space hold it together.
+   newtab.js sets its width, at least as wide as its title. */
 .section {
-  background: var(--section);
-  border-radius: 16px;
-  padding: 14px 12px 10px;
+  flex: none;
   max-width: 100%;
 }
 
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 var(--inset) 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
 .section-title {
-  margin: 0 0 6px;
-  padding: 0 var(--inset);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--text-2);
+  margin: 0;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* A long title must not make a small section wider than its icons. */
-  width: 0;
-  min-width: 100%;
+}
+
+.section-count {
+  flex: none;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--text-2);
 }
 
 .grid {
   display: grid;
   grid-template-columns: repeat(var(--cols, 4), var(--cell));
-  gap: 0;
+  /* Room between lines of icons, so a label belongs clearly to the plate above it. */
+  gap: 10px 0;
 }
 
 /* Same height as one row of icons, so an empty group lines up with its neighbours. */
 .empty {
   margin: 0;
-  width: calc(var(--cell) * 2);
+  padding: 0 var(--inset);
   height: calc(var(--tile-size) + 42px);
   display: grid;
-  place-items: center;
+  place-items: center start;
   color: var(--text-2);
   font-size: 12px;
 }
@@ -123,8 +136,22 @@ body::after {
   place-items: center;
   background: var(--tile);
   border-radius: var(--tile-radius);
-  box-shadow: 0 0 0 1px var(--outline);
   transition: transform 100ms ease-out;
+}
+
+/* A plate takes a tint of its favicon's own colour (--tint, set by newtab.js). */
+.tile.tinted {
+  background: light-dark(
+    color-mix(in oklab, var(--tint) 20%, #ffffff),
+    color-mix(in oklab, var(--tint) 34%, #262626)
+  );
+}
+
+/* The overflow tile shows how many more there are. */
+.tile.more {
+  color: var(--text-2);
+  font-size: 17px;
+  font-weight: 600;
 }
 
 @supports (corner-shape: squircle) {
@@ -135,8 +162,8 @@ body::after {
 }
 
 .fav {
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
 }
@@ -153,23 +180,23 @@ body::after {
 }
 
 .tile.letter .fav {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 500;
   line-height: 1;
 }
 
 /* Folder tile: 2 x 2 preview of its first four items. */
 .tile.mini {
-  grid-template-columns: 16px 16px;
-  grid-template-rows: 16px 16px;
+  grid-template-columns: 18px 18px;
+  grid-template-rows: 18px 18px;
   place-content: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .tile.mini .fav {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   overflow: hidden;
 }
 
@@ -186,21 +213,21 @@ body::after {
 }
 
 :root[data-shape='circle'] .tile.mini {
-  grid-template-columns: 14px 14px;
-  grid-template-rows: 14px 14px;
-  gap: 3px;
+  grid-template-columns: 15px 15px;
+  grid-template-rows: 15px 15px;
+  gap: 4px;
 }
 
 :root[data-shape='circle'] .tile.mini .fav {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 
 /* Always two lines tall, so every row and every single-row group is the same height. */
 .label {
   width: 100%;
   height: 28px;
-  padding: 0 4px;
+  padding: 0 1px;
   font-size: 12px;
   line-height: 14px;
   text-align: center;
@@ -312,12 +339,12 @@ body::after {
 /* A long folder lays out and paints only the items scrolled into view. */
 #overlay-grid .item {
   content-visibility: auto;
-  contain-intrinsic-size: var(--cell) 90px;
+  contain-intrinsic-size: var(--cell) 98px;
 }
 
 #overlay-grid .empty {
   grid-column: 1 / -1;
-  width: auto;
+  place-items: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

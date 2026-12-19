@@ -10,11 +10,15 @@ layout follows your bookmark structure and updates live as you change it in Chro
   content-width groups that flow and wrap across the page. Loose bookmarks in the
   home folder form a group of their own.
 - **Capped groups.** A group shows at most 6 × 2 icons by default (configurable).
-  Larger folders end in an "N more" tile that opens the whole folder in an overlay.
+  Larger folders end in a "+N" tile that opens the whole folder in an overlay.
 - **Compact rows.** Groups put their icons on two lines by default, and every
   group in a row follows the tallest one, so rows have even edges.
 - **Nested folders.** Subfolders appear as mini-grid tiles and open in the overlay,
   with a back arrow and breadcrumb for deeper levels.
+- **Open layout.** Groups have no boxes: a title with a count, a hairline and
+  space hold each one together, and a group is never narrower than its title.
+- **Tinted plates.** The plate behind each icon takes a tint of that favicon's
+  own color.
 - **Chrome-like colors.** Light and dark follow the system setting, and every
   surface is a tint of an accent color you pick.
 - **Platform tile shape.** Squircle on macOS, circle elsewhere, or force either.
