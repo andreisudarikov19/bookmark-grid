@@ -110,8 +110,9 @@ body::after {
   background: var(--hover);
 }
 
+/* Inside the box, so that containment on overlay items cannot clip it. */
 .item:focus-visible {
-  outline-offset: 0;
+  outline-offset: -2px;
 }
 
 .tile {
@@ -123,7 +124,6 @@ body::after {
   background: var(--tile);
   border-radius: var(--tile-radius);
   box-shadow: 0 0 0 1px var(--outline);
-  overflow: hidden;
   transition: transform 100ms ease-out;
 }
 
@@ -145,14 +145,6 @@ body::after {
   width: 100%;
   height: 100%;
   display: block;
-  transition: opacity 150ms ease-out;
-}
-
-/* Icons arrive a moment after the tiles; fade them in rather than popping. */
-@starting-style {
-  .fav img {
-    opacity: 0;
-  }
 }
 
 /* Bookmark with no stored favicon: its initial on an accent tile. */
@@ -317,6 +309,12 @@ body::after {
   scrollbar-width: thin;
 }
 
+/* A long folder lays out and paints only the items scrolled into view. */
+#overlay-grid .item {
+  content-visibility: auto;
+  contain-intrinsic-size: var(--cell) 90px;
+}
+
 #overlay-grid .empty {
   grid-column: 1 / -1;
   width: auto;
@@ -325,7 +323,6 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .item,
   .tile,
-  .fav img,
   #overlay,
   #overlay::backdrop {
     transition: none;

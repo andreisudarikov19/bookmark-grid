@@ -41,24 +41,33 @@ function clampInt(v, min, max, fallback) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
+// The operating system never changes, so it is asked for once and remembered.
+async function platformOs() {
+  try {
+    let os = localStorage.getItem('os');
+    if (!os) {
+      ({ os } = await chrome.runtime.getPlatformInfo());
+      localStorage.setItem('os', os);
+    }
+    return os;
+  } catch {
+    return '';
+  }
+}
+
 async function resolveShape(setting) {
   if (setting === 'squircle' || setting === 'circle') return setting;
-  try {
-    const { os } = await chrome.runtime.getPlatformInfo();
-    return os === 'mac' ? 'squircle' : 'circle';
-  } catch {
-    return 'circle';
-  }
+  return (await platformOs()) === 'mac' ? 'squircle' : 'circle';
 }
 
 async function applyTheme(settings) {
   const accent = settings.accent || NEUTRAL_ACCENT;
   const shape = await resolveShape(settings.shape);
   const el = document.documentElement;
-  el.style.setProperty('--accent', accent);
-  el.dataset.shape = shape;
+  if (el.style.getPropertyValue('--accent') !== accent) el.style.setProperty('--accent', accent);
+  if (el.dataset.shape !== shape) el.dataset.shape = shape;
   try {
-    localStorage.setItem('accent', accent);
-    localStorage.setItem('shape', shape);
+    if (localStorage.getItem('accent') !== accent) localStorage.setItem('accent', accent);
+    if (localStorage.getItem('shape') !== shape) localStorage.setItem('shape', shape);
   } catch {}
 }
