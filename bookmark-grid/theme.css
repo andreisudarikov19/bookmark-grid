@@ -13,9 +13,10 @@
     color-mix(in oklab, var(--accent) 15%, #ffffff),
     color-mix(in oklab, var(--accent) 14%, #262626)
   );
+  /* The plate behind an icon; it sits straight on the page. */
   --tile: light-dark(
-    color-mix(in oklab, var(--accent) 3%, #ffffff),
-    color-mix(in oklab, var(--accent) 20%, #3a3a3a)
+    color-mix(in oklab, var(--accent) 12%, #ececec),
+    color-mix(in oklab, var(--accent) 16%, #303030)
   );
   --hover: light-dark(
     color-mix(in oklab, var(--accent) 26%, #ffffff),
@@ -36,9 +37,10 @@
   --text: light-dark(#1f1f1f, #e3e3e3);
   --text-2: light-dark(#474747, #c4c7c5);
   --outline: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
+  --hairline: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.16));
 
-  --tile-size: 48px;
-  --cell: 80px;
+  --tile-size: 56px;
+  --cell: 84px;
   /* Distance from a cell edge to its tile: titles align to the tile, not the cell. */
   --inset: calc((var(--cell) - var(--tile-size)) / 2);
   --tile-radius: 50%;
