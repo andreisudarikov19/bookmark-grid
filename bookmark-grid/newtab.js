@@ -53,7 +53,12 @@ const MAX_CHECKS = 4;
 
 // none, ok: url -> day number of the verdict. tint: url -> "r,g,b", the
 // favicon's dominant colour, used to tint the plate behind it.
+const TINT_VERSION = 2; // bump when dominantColor() changes, to resample
 const verdicts = { none: {}, ok: {}, tint: {}, ...cacheGet('bg.fav', {}) };
+if (verdicts.tintVersion !== TINT_VERSION) {
+  verdicts.tint = {};
+  verdicts.tintVersion = TINT_VERSION;
+}
 
 function faviconUrl(pageUrl) {
   const u = new URL(chrome.runtime.getURL('/_favicon/'));
@@ -180,9 +185,16 @@ function displayTitle(node) {
 }
 
 // Let long unspaced names (hostnames, paths) wrap at their separators
-// instead of mid-word.
+// instead of mid-word. A plain word too long for one line gets soft hyphens,
+// so that it breaks with a hyphen and at least four letters on each side.
+// (Chrome's own hyphenation skips capitalised words, which titles mostly are.)
 function labelText(node) {
-  return displayTitle(node).replace(/([./_])(?=\S)/g, '$1\u200b');
+  return displayTitle(node)
+    .replace(/([./_])(?=\S)/g, '$1\u200b')
+    .replace(/\p{L}{12,}/gu, (word) => {
+      const chars = [...word];
+      return chars.map((c, i) => (i >= 4 && i <= chars.length - 4 ? `\u00ad${c}` : c)).join('');
+    });
 }
 
 function initial(node) {
@@ -190,8 +202,10 @@ function initial(node) {
   return m ? m[0].toUpperCase() : '?';
 }
 
-// The dominant colour of a loaded favicon as "r,g,b", or null. Saturated
-// pixels count for more, so a logo on a white ground gives the logo's colour.
+// The dominant colour of a loaded favicon as "r,g,b", or null. Coloured
+// pixels are sorted into twelve hue bands and the heaviest band wins, so a
+// blue-and-yellow logo gives blue rather than their muddy average. An icon
+// with next to no colour gives its average grey.
 let sampler;
 function dominantColor(img) {
   try {
@@ -202,22 +216,41 @@ function dominantColor(img) {
     sampler.clearRect(0, 0, 16, 16);
     sampler.drawImage(img, 0, 0, 16, 16);
     const px = sampler.getImageData(0, 0, 16, 16).data;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let total = 0;
+    const bands = Array.from({ length: 13 }, () => [0, 0, 0, 0]); // r, g, b, weight; 12 = grey
+    let opaque = 0;
+    let coloured = 0;
     for (let i = 0; i < px.length; i += 4) {
       if (px[i + 3] < 128) continue;
-      const max = Math.max(px[i], px[i + 1], px[i + 2]);
-      const min = Math.min(px[i], px[i + 1], px[i + 2]);
-      const weight = (max - min) / 255 + 0.02;
-      r += px[i] * weight;
-      g += px[i + 1] * weight;
-      b += px[i + 2] * weight;
-      total += weight;
+      opaque++;
+      const r = px[i];
+      const g = px[i + 1];
+      const b = px[i + 2];
+      const max = Math.max(r, g, b);
+      const chroma = max - Math.min(r, g, b);
+      let band = 12;
+      let weight = 1;
+      if (chroma >= 48) {
+        let hue;
+        if (max === r) hue = ((g - b) / chroma + 6) % 6;
+        else if (max === g) hue = (b - r) / chroma + 2;
+        else hue = (r - g) / chroma + 4;
+        band = Math.floor(hue * 2) % 12;
+        weight = chroma / 255;
+        coloured++;
+      }
+      const acc = bands[band];
+      acc[0] += r * weight;
+      acc[1] += g * weight;
+      acc[2] += b * weight;
+      acc[3] += weight;
     }
-    if (!total) return null;
-    return [r, g, b].map((v) => Math.round(v / total)).join(',');
+    if (!opaque) return null;
+    let pick = bands[12];
+    if (coloured >= opaque * 0.05) {
+      pick = bands.slice(0, 12).reduce((a, c) => (c[3] > a[3] ? c : a));
+    }
+    if (!pick[3]) return null;
+    return pick.slice(0, 3).map((v) => Math.round(v / pick[3])).join(',');
   } catch {
     return null; // pixels not readable: the plate stays neutral
   }
@@ -383,7 +416,8 @@ function buildModel(home) {
    one rule CSS cannot express: when any group in a row needs several lines of
    icons, every group in that row rewraps its icons onto as many lines
    (3 icons become 2 + 1), which narrows them and may let more groups in.
-   With the "two lines" setting on, every row starts at two lines. */
+   With the "two lines" setting on, every row starts at two lines.
+   Rows are also balanced, as lines of a heading would be. */
 
 const ROW_GAP = 48; // .row gap between groups
 const EMPTY_COLS = 2; // width of an empty group, in cells
@@ -443,19 +477,54 @@ function planRows(viewportWidth) {
     members.reduce((w, m) => w + groupWidth(m, lines), 0) + ROW_GAP * (members.length - 1);
 
   const minLines = settings.twoLines ? Math.min(2, settings.maxRows) : 1;
-  const rows = [];
-  for (let i = 0; i < info.length; ) {
-    const members = [info[i++]];
-    let lines = Math.max(minLines, members[0].lines);
-    while (i < info.length) {
-      const next = Math.max(lines, info[i].lines);
-      if (widthAt([...members, info[i]], next) > avail) break;
-      lines = next;
-      members.push(info[i++]);
+  const n = info.length;
+
+  // fits[i] lists every row that can start at group i: for each end j, the
+  // row's line count and width. A lone group always counts as fitting.
+  const fits = info.map((first, i) => {
+    const options = [];
+    let lines = Math.max(minLines, first.lines);
+    for (let j = i + 1; j <= n; j++) {
+      lines = Math.max(lines, info[j - 1].lines);
+      const width = widthAt(info.slice(i, j), lines);
+      if (j > i + 1 && width > avail) break;
+      options.push({ end: j, lines, width });
     }
+    return options;
+  });
+
+  // Use as few rows as possible, and among those arrangements the most even
+  // one: smallest widest row, then smallest spread. Without this, rows fill
+  // greedily and the last one is often a single stranded group.
+  const fewest = new Array(n + 1).fill(Infinity);
+  fewest[n] = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    for (const o of fits[i]) fewest[i] = Math.min(fewest[i], 1 + fewest[o.end]);
+  }
+  const best = new Array(n + 1).fill(null); // { widest, spread, option }
+  best[n] = { widest: 0, spread: 0, option: null };
+  for (let i = n - 1; i >= 0; i--) {
+    for (const o of fits[i]) {
+      if (1 + fewest[o.end] !== fewest[i]) continue;
+      const rest = best[o.end];
+      const widest = Math.max(o.width, rest.widest);
+      const spread = o.width * o.width + rest.spread;
+      const cur = best[i];
+      if (!cur || widest < cur.widest || (widest === cur.widest && spread < cur.spread)) {
+        best[i] = { widest, spread, option: o };
+      }
+    }
+  }
+
+  const rows = [];
+  for (let i = 0; i < n; ) {
+    const { end, lines } = best[i].option;
     rows.push(
-      members.map((m) => ({ s: m.s, cols: colsAt(m, lines), width: groupWidth(m, lines) })),
+      info
+        .slice(i, end)
+        .map((m) => ({ s: m.s, cols: colsAt(m, lines), width: groupWidth(m, lines) })),
     );
+    i = end;
   }
   return rows;
 }
