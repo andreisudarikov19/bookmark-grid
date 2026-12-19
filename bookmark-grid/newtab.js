@@ -167,44 +167,106 @@ function findDefaultHome(tree) {
   return bars.find((n) => n.children?.length) || bars[0] || byId.get('1') || tops[0] || tree[0];
 }
 
-function sectionEl({ id, title, items, loose }) {
-  const section = el('section', 'section');
-  section.append(el('h2', 'section-title', title));
-  section.firstChild.title = title;
+// Splits a folder's items into the cells its group shows and the overflow
+// that goes behind the "N more" tile.
+function describe(section) {
+  const cap = settings.maxCols * settings.maxRows;
+  const over = section.items.length > cap;
+  const shown = over ? section.items.slice(0, cap - 1) : section.items;
+  return { ...section, shown, rest: section.items.slice(shown.length) };
+}
 
-  if (!items.length) {
+function sectionEl(s, cols) {
+  const section = el('section', 'section');
+  section.append(el('h2', 'section-title', s.title));
+  section.firstChild.title = s.title;
+
+  if (!s.items.length) {
     section.append(el('p', 'empty', 'Empty folder'));
     return section;
   }
 
-  const cap = settings.maxCols * settings.maxRows;
-  const over = items.length > cap;
-  const shown = over ? items.slice(0, cap - 1) : items;
   const grid = el('div', 'grid');
-  grid.style.setProperty('--cols', Math.min(items.length, settings.maxCols));
-  grid.append(...shown.map(itemEl));
-  if (over) grid.append(restEl(id, loose, items.slice(shown.length)));
+  grid.style.setProperty('--cols', cols);
+  grid.append(...s.shown.map(itemEl));
+  if (s.rest.length) grid.append(restEl(s.id, s.loose, s.rest));
   section.append(grid);
   return section;
 }
 
-// For flush-left and justified rows the block must be exactly as wide as its
-// widest row, which CSS cannot express for wrapped content: measure and set it.
-function fitRows() {
-  const mode = ['center', 'justify'].includes(settings.rowAlign) ? settings.rowAlign : 'left';
-  sectionsEl.dataset.align = mode;
-  sectionsEl.style.width = '';
-  if (mode === 'center') return;
-  const pad = parseFloat(getComputedStyle(sectionsEl).paddingLeft);
-  const left = sectionsEl.getBoundingClientRect().left + pad;
-  let widest = 0;
-  for (const s of sectionsEl.children) {
-    widest = Math.max(widest, s.getBoundingClientRect().right - left);
+/* Row layout.
+   Groups are packed into rows here rather than by CSS wrapping, because of
+   one rule CSS cannot express: when any group in a row needs several lines of
+   icons, every group in that row rewraps its icons onto as many lines
+   (3 icons become 2 + 1), which narrows them and may let more groups in. */
+
+const SECTION_PAD_X = 24; // .section horizontal padding, both sides
+const ROW_GAP = 16; // gap between groups in a row
+const EMPTY_COLS = 2; // width of an empty group, in cells
+
+let sections = [];
+let layoutKey = '';
+
+function planRows() {
+  const rootStyle = getComputedStyle(document.documentElement);
+  const cell = parseFloat(rootStyle.getPropertyValue('--cell')) || 80;
+  const cs = getComputedStyle(sectionsEl);
+  const avail =
+    document.documentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const fitCols = Math.max(1, Math.floor((avail - SECTION_PAD_X) / cell));
+
+  const info = sections.map((s) => {
+    const n = s.shown.length + (s.rest.length ? 1 : 0);
+    const cols = Math.max(1, Math.min(n, settings.maxCols, fitCols));
+    return { s, n, cols, lines: n ? Math.ceil(n / cols) : 1 };
+  });
+  // Columns a group uses in a row that is `lines` lines of icons tall.
+  const colsAt = (m, lines) => (m.n ? Math.min(m.cols, Math.ceil(m.n / lines)) : EMPTY_COLS);
+  const widthAt = (members, lines) =>
+    members.reduce((w, m) => w + colsAt(m, lines) * cell + SECTION_PAD_X, 0) +
+    ROW_GAP * (members.length - 1);
+
+  const rows = [];
+  for (let i = 0; i < info.length; ) {
+    const members = [info[i++]];
+    let lines = members[0].lines;
+    while (i < info.length) {
+      const next = Math.max(lines, info[i].lines);
+      if (widthAt([...members, info[i]], next) > avail) break;
+      lines = next;
+      members.push(info[i++]);
+    }
+    rows.push(members.map((m) => ({ s: m.s, cols: colsAt(m, lines) })));
   }
-  sectionsEl.style.width = `${Math.ceil(widest) + pad * 2}px`;
+  return rows;
 }
 
-window.addEventListener('resize', fitRows);
+function layout() {
+  const align = ['center', 'justify'].includes(settings.rowAlign) ? settings.rowAlign : 'left';
+  sectionsEl.dataset.align = align;
+
+  if (!sections.length) {
+    layoutKey = '';
+    sectionsEl.replaceChildren(el('p', 'empty', 'No bookmarks in this folder yet.'));
+    return;
+  }
+
+  const rows = planRows();
+  // Rebuild only when the arrangement actually changes (e.g. not on every resize pixel).
+  const key = JSON.stringify(rows.map((r) => r.map((x) => [x.s.id, x.cols])));
+  if (key === layoutKey) return;
+  layoutKey = key;
+
+  sectionsEl.replaceChildren(
+    ...rows.map((r) => {
+      const row = el('div', 'row');
+      row.append(...r.map((x) => sectionEl(x.s, x.cols)));
+      return row;
+    }),
+  );
+}
+
+window.addEventListener('resize', layout);
 
 async function render() {
   const tree = await chrome.bookmarks.getTree();
@@ -221,20 +283,16 @@ async function render() {
 
   const kids = home?.children || [];
   const loose = kids.filter((n) => n.url);
-  const sections = [];
+  const found = [];
   if (loose.length) {
-    sections.push({ id: home.id, title: displayTitle(home), items: loose, loose: true });
+    found.push({ id: home.id, title: displayTitle(home), items: loose, loose: true });
   }
   for (const f of kids.filter((n) => !n.url)) {
-    sections.push({ id: f.id, title: displayTitle(f), items: f.children || [] });
+    found.push({ id: f.id, title: displayTitle(f), items: f.children || [] });
   }
-
-  if (sections.length) {
-    sectionsEl.replaceChildren(...sections.map(sectionEl));
-  } else {
-    sectionsEl.replaceChildren(el('p', 'empty', 'No bookmarks in this folder yet.'));
-  }
-  fitRows();
+  sections = found.map(describe);
+  layoutKey = ''; // bookmarks or settings changed: always rebuild
+  layout();
 
   // Keep an open overlay in step with the bookmarks.
   if (overlay.open) {

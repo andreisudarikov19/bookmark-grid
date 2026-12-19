@@ -16,32 +16,33 @@ body::after {
   flex-grow: 2;
 }
 
+/* Rows of groups. newtab.js decides which groups share a row; the block is
+   as wide as its widest row and centred on the page. */
 #sections {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 16px;
   padding: 40px 32px;
-  max-width: 100%;
 }
 
-/* Flush-left and justified rows: newtab.js sets the width to that of the
-   widest row, and the block as a whole is centred. */
-#sections[data-align='left'],
-#sections[data-align='justify'] {
-  align-self: center;
+.row {
+  display: flex;
+  gap: 16px;
+  /* Groups in a row share its height, so the row has an even bottom edge. */
+  align-items: stretch;
   justify-content: flex-start;
 }
 
-#sections[data-align='justify'] {
-  justify-content: space-between;
+#sections[data-align='center'] .row {
+  justify-content: center;
 }
 
-/* Soaks up the spare room in the last row so it stays left-aligned. */
-#sections[data-align='justify']::after {
-  content: '';
-  flex: auto;
+/* The last row stays left-aligned, like the last line of justified text. */
+#sections[data-align='justify'] .row:not(:last-child) {
+  justify-content: space-between;
 }
 
 .section {
