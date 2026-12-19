@@ -198,7 +198,8 @@ function sectionEl(s, cols) {
    Groups are packed into rows here rather than by CSS wrapping, because of
    one rule CSS cannot express: when any group in a row needs several lines of
    icons, every group in that row rewraps its icons onto as many lines
-   (3 icons become 2 + 1), which narrows them and may let more groups in. */
+   (3 icons become 2 + 1), which narrows them and may let more groups in.
+   With the "two lines" setting on, every row starts at two lines. */
 
 const SECTION_PAD_X = 24; // .section horizontal padding, both sides
 const ROW_GAP = 16; // gap between groups in a row
@@ -226,10 +227,11 @@ function planRows() {
     members.reduce((w, m) => w + colsAt(m, lines) * cell + SECTION_PAD_X, 0) +
     ROW_GAP * (members.length - 1);
 
+  const minLines = settings.twoLines ? Math.min(2, settings.maxRows) : 1;
   const rows = [];
   for (let i = 0; i < info.length; ) {
     const members = [info[i++]];
-    let lines = members[0].lines;
+    let lines = Math.max(minLines, members[0].lines);
     while (i < info.length) {
       const next = Math.max(lines, info[i].lines);
       if (widthAt([...members, info[i]], next) > avail) break;

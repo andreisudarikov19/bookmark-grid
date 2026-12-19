@@ -11,6 +11,8 @@ layout follows your bookmark structure and updates live as you change it in Chro
   home folder form a group of their own.
 - **Capped groups.** A group shows at most 6 × 2 icons by default (configurable).
   Larger folders end in an "N more" tile that opens the whole folder in an overlay.
+- **Compact rows.** Groups put their icons on two lines by default, and every
+  group in a row follows the tallest one, so rows have even edges.
 - **Nested folders.** Subfolders appear as mini-grid tiles and open in the overlay,
   with a back arrow and breadcrumb for deeper levels.
 - **Chrome-like colors.** Light and dark follow the system setting, and every
@@ -39,6 +41,7 @@ Open `chrome://extensions`, click **Details** on Bookmark Grid, then
 | Open bookmarks in | Current tab | Synced |
 | Icon shape | Automatic (by OS) | Synced |
 | Row alignment | Flush left | Synced |
+| Icon lines per group | Always two lines | Synced |
 | Largest group size | 6 × 2 | Synced |
 
 Cmd/Ctrl-click and middle-click always open a bookmark in a background tab.

@@ -8,6 +8,7 @@ const SYNC_DEFAULTS = {
   maxCols: 6,
   maxRows: 2,
   rowAlign: 'left', // 'left' | 'center' | 'justify'
+  twoLines: true, // groups use two lines of icons even when none in the row needs to
 };
 // Settings that stay on this computer (bookmark ids are per profile).
 const LOCAL_DEFAULTS = { homeFolderId: null };
