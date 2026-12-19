@@ -26,6 +26,7 @@ async function load() {
   $('openIn').value = s.openIn;
   $('shape').value = s.shape;
   $('rowAlign').value = s.rowAlign;
+  $('twoLines').value = String(s.twoLines !== false);
   $('maxCols').value = s.maxCols;
   $('maxRows').value = s.maxRows;
 }
@@ -50,6 +51,7 @@ $('accent-reset').addEventListener('click', () => {
 $('openIn').addEventListener('change', (e) => saveSync({ openIn: e.target.value }));
 $('shape').addEventListener('change', (e) => saveSync({ shape: e.target.value }));
 $('rowAlign').addEventListener('change', (e) => saveSync({ rowAlign: e.target.value }));
+$('twoLines').addEventListener('change', (e) => saveSync({ twoLines: e.target.value === 'true' }));
 $('maxCols').addEventListener('change', (e) => {
   e.target.value = clampInt(e.target.value, 1, 12, SYNC_DEFAULTS.maxCols);
   saveSync({ maxCols: Number(e.target.value) });
