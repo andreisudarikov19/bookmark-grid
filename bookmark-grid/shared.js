@@ -37,6 +37,7 @@ async function loadSettings() {
 }
 
 function clampInt(v, min, max, fallback) {
+  if (v == null || String(v).trim() === '') return fallback; // an emptied field
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
