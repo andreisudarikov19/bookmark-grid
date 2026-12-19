@@ -35,10 +35,19 @@
     color-mix(in oklab, var(--accent) 75%, #000000),
     color-mix(in oklab, var(--accent) 60%, #ffffff)
   );
-  --text: light-dark(#1f1f1f, #e3e3e3);
-  --text-2: light-dark(#474747, #c4c7c5);
+  /* Text carries a little of the accent too, so headers and counters belong
+     to the same palette as the page behind them. The shares are small enough
+     that both stay readable whatever the accent (checked at the extremes). */
+  --text: light-dark(
+    color-mix(in oklab, var(--accent) 14%, #161616),
+    color-mix(in oklab, var(--accent) 12%, #efefef)
+  );
+  --text-2: light-dark(
+    color-mix(in oklab, var(--accent) 16%, #3d3d3d),
+    color-mix(in oklab, var(--accent) 16%, #c9c9c9)
+  );
   --outline: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
-  --hairline: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.16));
+  --hairline: color-mix(in oklab, var(--text) 18%, transparent);
 
   --tile-size: 56px;
   --cell: 84px;
