@@ -22,13 +22,33 @@ function cacheSet(key, value) {
   try {
     const raw = JSON.stringify(value);
     if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
-  } catch {}
+  } catch {
+    // Out of space: better no cached value than a stale one painted forever.
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  }
 }
 
-let settings = { ...SYNC_DEFAULTS, ...LOCAL_DEFAULTS, ...cacheGet('bg.settings', {}) };
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Cached values are trusted only as far as their shape: anything unexpected
+// is dropped here, so that a bad cache can never stop the page from loading.
+function validModel(model) {
+  const ok =
+    Array.isArray(model) &&
+    model.every((s) => isPlainObject(s) && typeof s.id === 'string' && Array.isArray(s.shown));
+  return ok ? model : [];
+}
+
+let settings = {
+  ...SYNC_DEFAULTS,
+  ...LOCAL_DEFAULTS,
+  ...(isPlainObject(cacheGet('bg.settings', {})) ? cacheGet('bg.settings', {}) : {}),
+};
 // The group model currently on screen; see buildModel(). Starts from the last
 // tab's snapshot.
-let sections = cacheGet('bg.model', []);
+let sections = validModel(cacheGet('bg.model', []));
 let live = false; // true once real bookmark data has been rendered
 let byId = new Map(); // nodes of the home folder's subtree
 let urlsInUse = new Set();
@@ -46,7 +66,7 @@ let importing = false;
    a tab normally starts with nothing to check. */
 
 const DAY_MS = 864e5;
-const today = Math.floor(Date.now() / DAY_MS);
+const today = () => Math.floor(Date.now() / DAY_MS); // a tab can stay open for days
 const RECHECK_NONE_DAYS = 1; // visiting a site gives Chrome its icon
 const RECHECK_OK_DAYS = 7; // clearing history removes icons
 const MAX_CHECKS = 4;
@@ -55,11 +75,27 @@ const MAX_CHECKS = 4;
 // favicon's dominant colour, used to tint the plate behind it; or "dark" /
 // "light" for an icon that is all one tone and needs a contrasting plate.
 const TINT_VERSION = 3; // bump when dominantColor() changes, to resample
-const verdicts = { none: {}, ok: {}, tint: {}, ...cacheGet('bg.fav', {}) };
-if (verdicts.tintVersion !== TINT_VERSION) {
-  verdicts.tint = {};
-  verdicts.tintVersion = TINT_VERSION;
+const TINT_SHAPE = /^(dark|light|\d{1,3},\d{1,3},\d{1,3})$/;
+
+function readVerdicts() {
+  const cached = cacheGet('bg.fav', {});
+  const v = { none: {}, ok: {}, tint: {}, tintVersion: TINT_VERSION };
+  if (!isPlainObject(cached)) return v;
+  for (const kind of ['none', 'ok']) {
+    if (!isPlainObject(cached[kind])) continue;
+    for (const [url, day] of Object.entries(cached[kind])) {
+      if (Number.isFinite(day)) v[kind][url] = day;
+    }
+  }
+  if (cached.tintVersion === TINT_VERSION && isPlainObject(cached.tint)) {
+    for (const [url, tint] of Object.entries(cached.tint)) {
+      if (typeof tint === 'string' && TINT_SHAPE.test(tint)) v.tint[url] = tint;
+    }
+  }
+  return v;
 }
+
+const verdicts = readVerdicts();
 
 function faviconUrl(pageUrl) {
   const u = new URL(chrome.runtime.getURL('/_favicon/'));
@@ -101,12 +137,19 @@ const whenIdle = (fn) =>
   window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 50);
 
 function needsCheck(url) {
-  if (url in verdicts.none) return today - verdicts.none[url] >= RECHECK_NONE_DAYS;
-  if (url in verdicts.ok) return today - verdicts.ok[url] >= RECHECK_OK_DAYS;
+  if (url in verdicts.none) return today() - verdicts.none[url] >= RECHECK_NONE_DAYS;
+  if (url in verdicts.ok) return today() - verdicts.ok[url] >= RECHECK_OK_DAYS;
   return true;
 }
 
+// Bookmarklets and data: URLs have no site and so no favicon. They can also
+// be very long, so they are kept out of the verdict cache altogether.
+const NO_FAVICON = /^(javascript|data):/i;
+// Chrome will not let an extension page run a bookmarklet.
+const BOOKMARKLET = /^javascript:/i;
+
 function queueCheck(url) {
+  if (NO_FAVICON.test(url)) return;
   if (checked.has(url) || !needsCheck(url)) return;
   checked.add(url);
   checkQueue.push(url);
@@ -134,35 +177,81 @@ async function check(url) {
   }
 }
 
+function favsFor(url) {
+  return [...document.querySelectorAll('.fav')].filter((fav) => fav._url === url);
+}
+
 function record(url, none) {
   const was = url in verdicts.none;
-  // A first verdict keeps the colour just sampled; a re-check or a change
-  // samples it again, since the icon may be different now.
-  if (none || was || url in verdicts.ok) delete verdicts.tint[url];
+  const recheck = url in verdicts.ok;
   delete verdicts.none[url];
   delete verdicts.ok[url];
-  (none ? verdicts.none : verdicts.ok)[url] = today;
+  (none ? verdicts.none : verdicts.ok)[url] = today();
   if (was !== none) {
-    for (const fav of document.querySelectorAll('.fav')) {
-      if (fav._url === url) paintFav(fav);
-    }
+    // The verdict changed: forget the old colour and draw the tile again.
+    delete verdicts.tint[url];
+    for (const fav of favsFor(url)) paintFav(fav);
+  } else if (!none && recheck) {
+    // Still has an icon, but it may be a different one now. Sample the image
+    // already on the page, and keep the stored colour if that is not possible.
+    resample(url);
   }
   saveVerdictsSoon();
 }
 
+function resample(url) {
+  for (const fav of favsFor(url)) {
+    const img = fav.querySelector('img');
+    if (!img?.complete || !img.naturalWidth) continue;
+    const sample = dominantColor(img);
+    if (!sample) return;
+    if (sample !== verdicts.tint[url]) {
+      verdicts.tint[url] = sample;
+      for (const f of favsFor(url)) applyTint(f._letterHost || f, sample, !!f._letterHost);
+    }
+    return;
+  }
+}
+
+// Verdicts are written at most once a second while checks are running, and
+// straight away when the tab is hidden or left, so that clicking a bookmark
+// mid-check does not throw the work away.
 let saveTimer = 0;
 function saveVerdictsSoon() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (live) {
-      // Forget bookmarks that no longer exist.
-      for (const map of [verdicts.none, verdicts.ok, verdicts.tint]) {
-        for (const url of Object.keys(map)) if (!urlsInUse.has(url)) delete map[url];
-      }
-    }
-    cacheSet('bg.fav', verdicts);
-  }, 1000);
+  if (saveTimer) return;
+  saveTimer = setTimeout(saveVerdicts, 1000);
 }
+
+function saveVerdicts() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  // Another tab may have saved since this one loaded: keep what it learned.
+  const stored = readVerdicts();
+  for (const kind of ['none', 'ok']) {
+    for (const [url, day] of Object.entries(stored[kind])) {
+      if (!(url in verdicts.none) && !(url in verdicts.ok)) verdicts[kind][url] = day;
+    }
+  }
+  for (const [url, tint] of Object.entries(stored.tint)) {
+    if (!(url in verdicts.tint) && url in verdicts.ok) verdicts.tint[url] = tint;
+  }
+  // Forget bookmarks that no longer exist, but only when this tab's list of
+  // bookmarks is known to be current.
+  if (live && !dirty && !document.hidden) {
+    for (const map of [verdicts.none, verdicts.ok, verdicts.tint]) {
+      for (const url of Object.keys(map)) if (!urlsInUse.has(url)) delete map[url];
+    }
+  }
+  cacheSet('bg.fav', verdicts);
+}
+
+function flushVerdicts() {
+  if (saveTimer) saveVerdicts();
+}
+window.addEventListener('pagehide', flushVerdicts);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushVerdicts();
+});
 
 /* ---------- elements ---------- */
 
@@ -189,10 +278,12 @@ function displayTitle(node) {
 // instead of mid-word. A plain word too long for one line gets soft hyphens,
 // so that it breaks with a hyphen and at least four letters on each side.
 // (Chrome's own hyphenation skips capitalised words, which titles mostly are.)
+// Only scripts that hyphenate are touched: Chinese, Japanese, Korean or Thai
+// text breaks between any two characters and must not gain a hyphen.
 function labelText(node) {
   return displayTitle(node)
     .replace(/([./_])(?=\S)/g, '$1\u200b')
-    .replace(/\p{L}{12,}/gu, (word) => {
+    .replace(/[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]{12,}/gu, (word) => {
       const chars = [...word];
       return chars.map((c, i) => (i >= 4 && i <= chars.length - 4 ? `\u00ad${c}` : c)).join('');
     });
@@ -243,7 +334,7 @@ function dominantColor(img) {
         if (max === r) hue = ((g - b) / chroma + 6) % 6;
         else if (max === g) hue = (b - r) / chroma + 2;
         else hue = (r - g) / chroma + 4;
-        band = Math.floor(hue * 2) % 12;
+        band = Math.floor(hue * 2 + 0.5) % 12; // bands centred on red, yellow, green...
         weight = chroma / 255;
         coloured++;
       }
@@ -284,14 +375,20 @@ function paintFav(fav) {
   const url = fav._url;
   const plate = fav._letterHost; // only a full-size tile has a plate to tint
   const host = plate || fav;
-  if (url in verdicts.none) {
+  const showLetter = () => {
     fav.textContent = fav._initial;
     host.classList.add('letter');
     host.classList.remove('tinted', 'ink-dark', 'ink-light');
+  };
+  if (url in verdicts.none || NO_FAVICON.test(url)) {
+    showLetter();
     return;
   }
   host.classList.remove('letter');
   const img = new Image();
+  // If the image itself cannot be loaded, show the initial for now without
+  // recording a verdict.
+  img.addEventListener('error', showLetter);
   img.alt = '';
   img.draggable = false;
   img.decoding = 'async';
@@ -323,10 +420,23 @@ function favEl(node, letterHost) {
   return fav;
 }
 
+// The visible label carries invisible break hints, so assistive technology is
+// given the plain title instead.
 function bookmarkEl(node) {
   const a = el('a', 'item');
-  a.href = node.url;
-  a.title = `${displayTitle(node)}\n${node.url}`;
+  const title = displayTitle(node);
+  if (BOOKMARKLET.test(node.url)) {
+    a.classList.add('disabled');
+    a.setAttribute('aria-disabled', 'true');
+    a.setAttribute('role', 'link');
+    a.tabIndex = 0;
+    a.title = `${title}\nBookmarklets can't run from the New Tab page. Use it from the bookmarks bar on the page you want.`;
+    a.setAttribute('aria-label', `${title}, bookmarklet, not available here`);
+  } else {
+    a.href = node.url;
+    a.title = `${title}\n${node.url}`;
+    a.setAttribute('aria-label', title);
+  }
   const tile = el('span', 'tile');
   tile.append(favEl(node, tile));
   a.append(tile, el('span', 'label', labelText(node)));
@@ -346,6 +456,7 @@ function folderEl(node) {
   b.type = 'button';
   b.dataset.id = node.id;
   b.title = displayTitle(node);
+  b.setAttribute('aria-label', `${displayTitle(node)}, folder`);
   b.append(miniTile(node.children || []), el('span', 'label', labelText(node)));
   return b;
 }
@@ -356,6 +467,7 @@ function restEl(s) {
   b.dataset.id = s.id;
   if (s.loose) b.dataset.loose = '1';
   b.title = 'Show all';
+  b.setAttribute('aria-label', `${s.restCount} more in ${s.title}`);
   b.append(el('span', 'tile more', `+${s.restCount}`), el('span', 'label', `${s.restCount} more`));
   return b;
 }
@@ -390,14 +502,22 @@ function sectionEl(s, cols, width) {
    screen: per group, the items shown and how many more there are.
    It is small enough to snapshot, so the next tab can paint it immediately. */
 
+// A bookmarklet's code can be very long and is of no use here, so only its
+// scheme goes into the model.
+function slimUrl(url) {
+  return BOOKMARKLET.test(url) ? 'javascript:' : url;
+}
+
 function slim(node) {
-  if (node.url) return { id: node.id, title: node.title, url: node.url };
+  if (node.url) return { id: node.id, title: node.title, url: slimUrl(node.url) };
   return {
     id: node.id,
     title: node.title,
     children: (node.children || [])
       .slice(0, 4)
-      .map((c) => (c.url ? { id: c.id, title: c.title, url: c.url } : { id: c.id, title: c.title })),
+      .map((c) =>
+        c.url ? { id: c.id, title: c.title, url: slimUrl(c.url) } : { id: c.id, title: c.title },
+      ),
   };
 }
 
@@ -530,7 +650,7 @@ function layout() {
   lastWidth = document.documentElement.clientWidth;
   const rows = planRows(lastWidth);
   // Rebuild only when the content or the arrangement actually changes.
-  const key = modelKey + JSON.stringify(rows.map((r) => r.map((x) => x.cols)));
+  const key = modelKey + JSON.stringify(rows.map((r) => r.map((x) => [x.cols, x.width])));
   if (key === layoutKey) return;
   layoutKey = key;
 
@@ -569,6 +689,9 @@ async function loadHome(homeId) {
     } catch {
       // The folder no longer exists: fall through to the default.
     }
+    // A chosen home that is gone is forgotten, so later tabs do not look for it.
+    if (homeId) chrome.storage.local.set({ homeFolderId: null }).catch(() => {});
+    else cacheSet('bg.defaultHome', null);
   }
   const home = defaultHome(await chrome.bookmarks.getTree());
   if (home) cacheSet('bg.defaultHome', home.id);
@@ -595,13 +718,16 @@ async function render(prefetched) {
   modelKey = JSON.stringify(sections);
   live = true;
   cacheSet('bg.model', sections);
+  headWidths.clear(); // measured again as needed; stops it growing with every edit
   layout();
 
   // Keep an open overlay in step with the bookmarks.
   if (overlay.open) {
     stack = stack.filter((s) => byId.has(s.id));
-    if (stack.length) renderOverlay();
-    else overlay.close();
+    const top = stack[stack.length - 1];
+    const gone = !top || (top.loose && !overlayItems(top).length);
+    if (gone) overlay.close();
+    else renderOverlay(false);
   }
 }
 
@@ -628,18 +754,39 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- overlay ---------- */
 
-function renderOverlay() {
-  const top = stack[stack.length - 1];
-  const node = byId.get(top.id);
-  let items = node.children || [];
-  if (top.loose) items = items.filter((n) => n.url);
+function overlayItems(entry) {
+  const items = byId.get(entry.id)?.children || [];
+  return entry.loose ? items.filter((n) => n.url) : items;
+}
 
-  overlayTitle.textContent = stack.map((s) => displayTitle(byId.get(s.id))).join(' \u203a ');
+let overlayKey = ''; // identifies what the overlay is showing
+
+// `navigated` is true when the user moved to a folder, false when bookmarks
+// changed underneath. An unrelated change leaves the overlay exactly as it
+// is, scroll position and focus included.
+function renderOverlay(navigated) {
+  const top = stack[stack.length - 1];
+  const items = overlayItems(top);
+  const titles = stack.map((s) => displayTitle(byId.get(s.id)));
+  const key = JSON.stringify([
+    stack,
+    titles,
+    items.map((n) => [n.id, n.title, n.url, (n.children || []).slice(0, 4).map((c) => [c.id, c.url])]),
+  ]);
+  if (key === overlayKey && !navigated) return;
+  overlayKey = key;
+
+  overlayTitle.textContent = titles.join(' \u203a ');
   overlayBack.hidden = stack.length < 2;
   overlayGrid.style.setProperty('--cols', Math.min(Math.max(items.length, 3), 8));
+  const scroll = overlayGrid.scrollTop;
   if (items.length) overlayGrid.replaceChildren(...items.map(itemEl));
   else overlayGrid.replaceChildren(el('p', 'empty', 'Empty folder'));
-  overlayGrid.scrollTop = 0;
+  overlayGrid.scrollTop = navigated ? 0 : scroll;
+  // Replacing the items drops keyboard focus; put it back inside the folder.
+  if (navigated || !overlay.contains(document.activeElement)) {
+    (overlayGrid.querySelector('.item:not(.disabled)') || overlayClose).focus({ preventScroll: true });
+  }
 }
 
 function openFolder(button) {
@@ -647,14 +794,14 @@ function openFolder(button) {
   if (!byId.has(entry.id)) return;
   if (overlay.contains(button)) stack.push(entry);
   else stack = [entry];
-  renderOverlay();
   if (!overlay.open) overlay.showModal();
+  renderOverlay(true);
 }
 
 overlayBack.addEventListener('click', () => {
   if (stack.length > 1) {
     stack.pop();
-    renderOverlay();
+    renderOverlay(true);
   }
 });
 overlayClose.addEventListener('click', () => overlay.close());
@@ -664,6 +811,7 @@ overlay.addEventListener('click', (e) => {
 // Release the folder's elements once the closing transition has finished.
 overlay.addEventListener('close', () => {
   stack = [];
+  overlayKey = '';
   setTimeout(() => {
     if (!overlay.open) overlayGrid.replaceChildren();
   }, 200);
@@ -685,6 +833,7 @@ async function openUrl(url, how) {
 document.addEventListener('click', (e) => {
   const link = e.target.closest('a.item');
   if (link) {
+    if (link.classList.contains('disabled')) return; // a bookmarklet: nothing to open
     if (e.shiftKey || e.altKey) return; // new window / download: browser default
     e.preventDefault();
     openUrl(link.href, e.metaKey || e.ctrlKey ? 'background' : settings.openIn);
@@ -696,7 +845,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('auxclick', (e) => {
   if (e.button !== 1) return;
-  const link = e.target.closest('a.item');
+  const link = e.target.closest('a.item:not(.disabled)');
   if (link) {
     e.preventDefault();
     openUrl(link.href, 'background');
@@ -731,7 +880,7 @@ function useSettings(next) {
 chrome.storage.onChanged.addListener(async (changes) => {
   const keys = Object.keys(changes).filter((k) => SETTING_KEYS.has(k));
   if (!keys.length) return;
-  useSettings(await loadSettings());
+  useSettings(await loadSettings().catch(() => settings));
   if (keys.some((k) => THEME_KEYS.includes(k))) applyTheme(settings);
   if (keys.some((k) => CONTENT_KEYS.includes(k))) scheduleRender();
   else layout();
@@ -740,8 +889,17 @@ chrome.storage.onChanged.addListener(async (changes) => {
 /* ---------- start ---------- */
 
 // 1. Paint the last tab's snapshot with the cached settings: no waiting.
-modelKey = JSON.stringify(sections);
-layout();
+try {
+  modelKey = JSON.stringify(sections);
+  layout();
+} catch (err) {
+  // A snapshot this code cannot draw: drop it and wait for the live data.
+  console.warn('Discarding cached page', err);
+  sections = [];
+  modelKey = '[]';
+  layoutKey = '';
+  sectionsEl.replaceChildren();
+}
 
 // 2. Ask for settings and bookmarks at the same time, then reconcile. When
 //    nothing has changed since the snapshot, nothing is rebuilt.
@@ -749,7 +907,8 @@ layout();
   const guessedHome = settings.homeFolderId;
   const homePromise = loadHome(guessedHome);
   homePromise.catch(() => {});
-  useSettings(await loadSettings());
+  // If storage cannot be read, carry on with the cached settings.
+  useSettings(await loadSettings().catch(() => settings));
   applyTheme(settings);
   await render(settings.homeFolderId === guessedHome ? homePromise : undefined);
 })().catch(console.error);

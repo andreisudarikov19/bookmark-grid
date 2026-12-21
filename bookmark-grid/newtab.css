@@ -1,3 +1,10 @@
+/* Room for a scrollbar is always reserved. Otherwise a scrollbar appearing
+   narrows the page, which can re-plan the rows into a shorter page, which
+   removes the scrollbar again, without end. */
+html {
+  scrollbar-gutter: stable;
+}
+
 /* A short page sits a third of the way down rather than hugging the top;
    a long one fills the window and scrolls. */
 body {
@@ -115,7 +122,21 @@ body::after {
   transition: background-color 120ms;
 }
 
-.item:active .tile {
+/* A bookmarklet cannot be run from here: shown, but visibly out of use. */
+.item.disabled {
+  cursor: default;
+}
+
+.item.disabled .tile,
+.item.disabled .label {
+  opacity: 0.45;
+}
+
+.item.disabled:hover {
+  background: none;
+}
+
+.item:active:not(.disabled) .tile {
   transform: scale(0.94);
 }
 
